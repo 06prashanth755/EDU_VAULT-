@@ -1663,20 +1663,12 @@
       function showEl(el) { if (el) el.classList.remove('hidden'); }
       function hideEl(el) { if (el) el.classList.add('hidden'); }
 
-      function isAppInstalled() {
-        var standalone = false;
+      function isRunningStandalone() {
         try {
-          standalone = Boolean(window.EduVaultAndroid) ||
+          return Boolean(window.EduVaultAndroid) ||
             (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
             window.navigator.standalone === true ||
             (document.referrer && document.referrer.indexOf('android-app://') === 0);
-        } catch (e) {}
-        if (standalone) {
-          try { localStorage.setItem(INSTALL_DONE_KEY, '1'); } catch (e) {}
-          return true;
-        }
-        try {
-          return localStorage.getItem(INSTALL_DONE_KEY) === '1';
         } catch (e) {
           return false;
         }
@@ -1685,6 +1677,10 @@
       function markAppInstalled() {
         try { localStorage.setItem(INSTALL_DONE_KEY, '1'); } catch (e) {}
         hideEl(getEl('install-mini-banner'));
+      }
+
+      function clearInstalledFlag() {
+        try { localStorage.removeItem(INSTALL_DONE_KEY); } catch (e) {}
       }
 
       function showInstallHint(msg) {
@@ -1698,7 +1694,7 @@
       }
 
       function handleInstallClick() {
-        if (isAppInstalled()) { markAppInstalled(); return; }
+        if (isRunningStandalone()) { markAppInstalled(); return; }
         if (deferredPrompt) {
           deferredPrompt.prompt();
           if (deferredPrompt.userChoice && deferredPrompt.userChoice.then) {
@@ -1716,10 +1712,12 @@
         }
       }
 
+      // If browser fires beforeinstallprompt, the app is definitely NOT installed (even if previously deleted)
       window.addEventListener('beforeinstallprompt', function (e) {
         if (e && e.preventDefault) e.preventDefault();
         deferredPrompt = e;
-        if (!isAppInstalled()) showEl(getEl('install-mini-banner'));
+        clearInstalledFlag();
+        if (!isRunningStandalone()) showEl(getEl('install-mini-banner'));
       });
 
       window.addEventListener('appinstalled', function () {
@@ -1727,15 +1725,41 @@
         markAppInstalled();
       });
 
-      function initMiniBanner() {
+      function refreshInstallBanner() {
         var banner = getEl('install-mini-banner');
-        var btn = getEl('btn-install-mini');
-        if (isAppInstalled()) {
+        if (isRunningStandalone()) {
           hideEl(banner);
           return;
         }
-        showEl(banner);
+        // Check live OS install status on Android Chrome 80+
+        if (navigator.getInstalledRelatedApps) {
+          try {
+            navigator.getInstalledRelatedApps().then(function (apps) {
+              if (apps && apps.length > 0 && !deferredPrompt) {
+                markAppInstalled();
+              } else {
+                clearInstalledFlag();
+                showEl(banner);
+              }
+            }).catch(function () {
+              var stored = false;
+              try { stored = localStorage.getItem(INSTALL_DONE_KEY) === '1'; } catch (e) {}
+              if (stored && !deferredPrompt) hideEl(banner);
+              else showEl(banner);
+            });
+            return;
+          } catch (e) {}
+        }
+        var stored = false;
+        try { stored = localStorage.getItem(INSTALL_DONE_KEY) === '1'; } catch (e) {}
+        if (stored && !deferredPrompt) hideEl(banner);
+        else showEl(banner);
+      }
+
+      function initMiniBanner() {
+        var btn = getEl('btn-install-mini');
         if (btn) btn.addEventListener('click', handleInstallClick);
+        refreshInstallBanner();
       }
 
       if (document.readyState === 'loading') {
