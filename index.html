@@ -615,7 +615,7 @@
       const STORAGE_KEYS = {
         USER: 'note_vault_user_v2',
         VAULT: 'note_vault_items_v1',
-        REQUESTS: 'note_vault_requests_v1',
+        REQUESTS: 'note_resource_requests_v1',
         REPORTS: 'note_vault_reports_v1',
         SAVED: 'note_vault_saved_v1'
       };
@@ -743,75 +743,116 @@
           if (!silent) showToast('Synced with eduvault-db09e database.');
           // One-Tap App Install Prompt (Android Chrome + iOS Safari fallback)
       let deferredInstallPrompt = null;
-      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      const INSTALL_DONE_KEY = 'eduvault_app_installed_v1';
       const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+      const qrModal = document.getElementById('qr-install-modal');
 
-      function showInstallButtons(show) {
+      function isAppInstalled() {
+        let standalone = false;
+        try {
+          standalone = Boolean(window.EduVaultAndroid) ||
+            (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+            window.navigator.standalone === true ||
+            (document.referrer && document.referrer.indexOf('android-app://') === 0);
+        } catch (e) {}
+        if (standalone) {
+          try { localStorage.setItem(INSTALL_DONE_KEY, '1'); } catch (e) {}
+          return true;
+        }
+        try {
+          return localStorage.getItem(INSTALL_DONE_KEY) === '1';
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function markAppInstalled() {
+        try { localStorage.setItem(INSTALL_DONE_KEY, '1'); } catch (e) {}
+        ['btn-install-auth', 'btn-install-app'].forEach((id) => {
+          const btn = document.getElementById(id);
+          if (btn) btn.classList.add('hidden');
+        });
+        if (qrModal) qrModal.classList.add('hidden');
+      }
+
+      function syncLoginInstallUi(autoPopup) {
+        const installed = isAppInstalled();
         ['btn-install-auth', 'btn-install-app'].forEach((id) => {
           const btn = document.getElementById(id);
           if (!btn) return;
-          if (show && !isStandalone) btn.classList.remove('hidden');
-          else btn.classList.add('hidden');
+          if (installed) btn.classList.add('hidden');
+          else btn.classList.remove('hidden');
         });
+        if (installed) {
+          if (qrModal) qrModal.classList.add('hidden');
+          return;
+        }
+        if (autoPopup && qrModal) {
+          const descEl = document.getElementById('qr-install-desc');
+          if (isIos) {
+            descEl.textContent = 'Tap the Share button at the bottom of Safari, then choose "Add to Home Screen".';
+          } else if (deferredInstallPrompt) {
+            descEl.textContent = 'Tap below to install EduVault directly to your home screen.';
+          } else {
+            descEl.textContent = 'Tap Install Now, or open your browser menu (⋮) > "Add to Home screen" > "Install" (if in a mini-browser, tap ⋮ > Open in Chrome first).';
+          }
+          qrModal.classList.remove('hidden');
+        }
       }
 
       window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
         deferredInstallPrompt = e;
-        showInstallButtons(true);
         const nowBtn = document.getElementById('btn-qr-install-now');
         if (nowBtn) nowBtn.textContent = 'Install Now';
+        syncLoginInstallUi(false);
       });
 
       window.addEventListener('appinstalled', () => {
         deferredInstallPrompt = null;
-        showInstallButtons(false);
+        markAppInstalled();
         showToast('EduVault app installed!');
       });
 
-      if (isIos && !isStandalone) {
-        showInstallButtons(true);
-      }
-
       async function handleInstallClick() {
+        if (isAppInstalled()) {
+          markAppInstalled();
+          return;
+        }
         if (deferredInstallPrompt) {
           deferredInstallPrompt.prompt();
           const { outcome } = await deferredInstallPrompt.userChoice;
           if (outcome === 'accepted') {
             deferredInstallPrompt = null;
-            showInstallButtons(false);
+            markAppInstalled();
           }
-        } else if (isIos) {
-          showToast('In Safari, tap the Share button below, then "Add to Home Screen".');
         } else {
-          showToast('Open the browser menu (⋮) and tap "Add to Home screen" > "Install".');
+          syncLoginInstallUi(true);
         }
       }
 
       document.getElementById('btn-install-auth').addEventListener('click', handleInstallClick);
       document.getElementById('btn-install-app').addEventListener('click', handleInstallClick);
 
-      const qrModal = document.getElementById('qr-install-modal');
-      const wantsInstall = new URLSearchParams(window.location.search).get('install') === '1';
-      if (wantsInstall && !isStandalone && qrModal) {
-        if (isIos) {
-          document.getElementById('qr-install-desc').textContent = 'Tap the Share button at the bottom of Safari, then choose "Add to Home Screen".';
-        }
-        qrModal.classList.remove('hidden');
-      }
       document.getElementById('btn-qr-install-now').addEventListener('click', async () => {
         if (deferredInstallPrompt) {
           await handleInstallClick();
-          qrModal.classList.add('hidden');
         } else if (isIos) {
           document.getElementById('qr-install-desc').textContent = 'Tap the Share button at the bottom of Safari, then tap "Add to Home Screen".';
         } else {
-          document.getElementById('qr-install-desc').textContent = 'If you already installed EduVault, open it from your home screen. Otherwise tap the 3 dots (⋮) at the top-right > Open in Chrome > Add to Home screen > Install.';
+          document.getElementById('qr-install-desc').textContent = 'Tap the 3 dots (⋮) at the top-right > Add to Home screen > Install (if inside a scanner mini-browser, tap ⋮ > Open in Chrome first).';
         }
       });
       document.getElementById('btn-qr-install-later').addEventListener('click', () => {
-        qrModal.classList.add('hidden');
+        if (qrModal) qrModal.classList.add('hidden');
       });
+
+      // Show Install buttons and popup anywhere until installed
+      if (!isAppInstalled()) {
+        syncLoginInstallUi(true);
+      } else {
+        markAppInstalled();
+      }
 
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -1013,6 +1054,7 @@
         state.devVisible = false;
         safeWrite(STORAGE_KEYS.USER, null);
         renderAll();
+        if (typeof syncLoginInstallUi === 'function') syncLoginInstallUi(true);
       });
 
       document.getElementById('btn-sync-db').addEventListener('click', () => syncFromRtdb(false));
@@ -1617,7 +1659,7 @@
             `;
             row.querySelector('[data-del-req]').addEventListener('click', async () => {
               try {
-                await rtdbRequest(`vault_requests/${req.id}`, 'DELETE');
+                await rtdbRequest(`resource_requests/${req.id}`, 'DELETE');
               } catch (err) {
                 showToast('Deleted locally (check RTDB permissions).', 'warn');
               }
@@ -1636,7 +1678,7 @@
         try {
           await Promise.all([
             rtdbRequest('vault_notes', 'DELETE'),
-            rtdbRequest('vault_requests', 'DELETE'),
+            rtdbRequest('resource_requests', 'DELETE'),
             rtdbRequest('reported_items', 'DELETE')
           ]);
         } catch (err) {
@@ -1717,10 +1759,12 @@
         if (!state.user) {
           authScreen.classList.remove('hidden');
           appShell.classList.add('hidden');
+          if (typeof syncLoginInstallUi === 'function') syncLoginInstallUi(false);
           return;
         }
         authScreen.classList.add('hidden');
         appShell.classList.remove('hidden');
+        if (typeof syncLoginInstallUi === 'function') syncLoginInstallUi(false);
         document.getElementById('header-user-badge').textContent =
           `Verified: ${state.user.email}`;
         setActiveTab(state.activeTab);
