@@ -35,25 +35,19 @@
   <!-- Global Toast Container -->
   <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- One-Tap QR Install Modal (triggered when opened with ?install=1) -->
-  <div id="qr-install-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-    <div class="w-full max-w-sm bg-white rounded-3xl shadow-2xl p-6 text-center space-y-4 animate-fade-in">
-      <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-200">
-        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+  <!-- Compact Install Mini Tab (visible across login & app until installed) -->
+  <div id="install-mini-banner" class="w-full bg-white border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shadow-sm z-40">
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
         </svg>
       </div>
-      <div>
-        <h3 class="text-lg font-extrabold text-slate-900">Install EduVault App</h3>
-        <p id="qr-install-desc" class="text-xs text-slate-500 mt-1">Tap below to add EduVault to your home screen for full-screen access.</p>
-      </div>
-      <button id="btn-qr-install-now" type="button" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition">
-        Install Now
-      </button>
-      <button id="btn-qr-install-later" type="button" class="w-full py-2 text-xs font-semibold text-slate-400 hover:text-slate-600">
-        Continue in Browser
-      </button>
+      <span class="text-sm font-extrabold text-slate-900 truncate">EduVault</span>
     </div>
+    <button id="btn-install-mini" type="button" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold shadow-sm transition shrink-0">
+      Install
+    </button>
   </div>
 
   <!-- AUTHENTICATION GATE -->
@@ -115,11 +109,6 @@
         </p>
       </form>
 
-      <button id="btn-install-auth" type="button" class="mt-4 w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm transition flex items-center justify-center gap-2">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" /></svg>
-        Install EduVault App
-      </button>
-
       <p class="mt-5 text-[11px] text-center text-slate-400">
         Your bookmarks &amp; offline notes stay stored on your device.
       </p>
@@ -153,9 +142,6 @@
         </nav>
 
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="btn-install-app" type="button" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition">
-            Install
-          </button>
           <button id="btn-sync-db" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition">
             Sync
           </button>
@@ -1667,7 +1653,6 @@
       }
     })();
   </script>
-
   <script>
     (function () {
       var INSTALL_DONE_KEY = 'eduvault_app_installed_v1';
@@ -1699,26 +1684,17 @@
 
       function markAppInstalled() {
         try { localStorage.setItem(INSTALL_DONE_KEY, '1'); } catch (e) {}
-        hideEl(getEl('btn-install-auth'));
-        hideEl(getEl('btn-install-app'));
-        hideEl(getEl('qr-install-modal'));
+        hideEl(getEl('install-mini-banner'));
       }
 
-      function openInstallModal() {
-        if (isAppInstalled()) { markAppInstalled(); return; }
-        var modal = getEl('qr-install-modal');
-        var desc = getEl('qr-install-desc');
-        if (!modal) return;
-        if (desc) {
-          if (isIos) {
-            desc.textContent = 'Tap the Share button at the bottom of Safari, then choose "Add to Home Screen".';
-          } else if (deferredPrompt) {
-            desc.textContent = 'Tap below to install EduVault directly to your home screen.';
-          } else {
-            desc.textContent = 'Tap Install Now, or open your browser menu (⋮) > "Add to Home screen" > "Install" (if in a mini-browser, tap ⋮ > Open in Chrome first).';
-          }
-        }
-        showEl(modal);
+      function showInstallHint(msg) {
+        var c = getEl('toast-container');
+        if (!c) return;
+        var el = document.createElement('div');
+        el.className = 'pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-xs font-semibold text-white bg-slate-900 animate-fade-in';
+        el.textContent = msg;
+        c.appendChild(el);
+        setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 4200);
       }
 
       function handleInstallClick() {
@@ -1733,20 +1709,17 @@
               }
             });
           }
+        } else if (isIos) {
+          showInstallHint('Tap Share at the bottom of Safari, then "Add to Home Screen".');
         } else {
-          openInstallModal();
+          showInstallHint('Tap browser menu (⋮) > "Add to Home screen" > "Install".');
         }
       }
 
       window.addEventListener('beforeinstallprompt', function (e) {
         if (e && e.preventDefault) e.preventDefault();
         deferredPrompt = e;
-        var nowBtn = getEl('btn-qr-install-now');
-        if (nowBtn) nowBtn.textContent = 'Install Now';
-        if (!isAppInstalled()) {
-          showEl(getEl('btn-install-auth'));
-          showEl(getEl('btn-install-app'));
-        }
+        if (!isAppInstalled()) showEl(getEl('install-mini-banner'));
       });
 
       window.addEventListener('appinstalled', function () {
@@ -1754,41 +1727,21 @@
         markAppInstalled();
       });
 
-      function initInstallUi() {
+      function initMiniBanner() {
+        var banner = getEl('install-mini-banner');
+        var btn = getEl('btn-install-mini');
         if (isAppInstalled()) {
-          markAppInstalled();
+          hideEl(banner);
           return;
         }
-        showEl(getEl('btn-install-auth'));
-        showEl(getEl('btn-install-app'));
-        var authBtn = getEl('btn-install-auth');
-        var appBtn = getEl('btn-install-app');
-        var nowBtn = getEl('btn-qr-install-now');
-        var laterBtn = getEl('btn-qr-install-later');
-        if (authBtn) authBtn.addEventListener('click', handleInstallClick);
-        if (appBtn) appBtn.addEventListener('click', handleInstallClick);
-        if (nowBtn) nowBtn.addEventListener('click', function () {
-          if (deferredPrompt) {
-            handleInstallClick();
-          } else {
-            var desc = getEl('qr-install-desc');
-            if (desc) {
-              desc.textContent = isIos
-                ? 'Tap the Share button at the bottom of Safari, then tap "Add to Home Screen".'
-                : 'Tap the 3 dots (⋮) at the top-right > Add to Home screen > Install (if inside a scanner mini-browser, tap ⋮ > Open in Chrome first).';
-            }
-          }
-        });
-        if (laterBtn) laterBtn.addEventListener('click', function () {
-          hideEl(getEl('qr-install-modal'));
-        });
-        openInstallModal();
+        showEl(banner);
+        if (btn) btn.addEventListener('click', handleInstallClick);
       }
 
       if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initInstallUi);
+        document.addEventListener('DOMContentLoaded', initMiniBanner);
       } else {
-        initInstallUi();
+        initMiniBanner();
       }
     })();
   </script>
