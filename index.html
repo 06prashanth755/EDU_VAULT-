@@ -112,6 +112,7 @@
             Create Account
           </button>
         </div>
+        <p class="text-[11px] text-slate-500 text-center pt-0.5">New student? Tap <strong>Create Account</strong> first, then <strong>Sign In</strong>.</p>
       </form>
 
       <button id="btn-install-auth" type="button" class="hidden mt-4 w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm transition flex items-center justify-center gap-2">
@@ -861,8 +862,10 @@
         });
 
         let authInitialized = false;
+        let isCreatingAccount = false;
         fbAuth.onAuthStateChanged((fbUser) => {
           authInitialized = true;
+          if (isCreatingAccount) return;
           if (fbUser) {
             completeFirebaseLogin(fbUser);
           } else if (state.user) {
@@ -926,7 +929,11 @@
           showToast(cred.user.emailVerified ? 'Signed in!' : 'Signed in! Please verify your email from your inbox.', cred.user.emailVerified ? 'ok' : 'warn');
           if (cred && cred.user) await completeFirebaseLogin(cred.user);
         } catch (err) {
-          showToast(err.message || 'Sign-in failed.', 'error');
+          if (err && (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password')) {
+            showToast('No account found or wrong password. Tap Create Account first, then Sign In.', 'error');
+          } else {
+            showToast(err.message || 'Sign-in failed.', 'error');
+          }
         }
       });
 
@@ -941,13 +948,17 @@
           showToast('Add your Firebase apiKey & appId in index.html to create accounts.', 'error');
           return;
         }
+        isCreatingAccount = true;
         try {
           const cred = await fbAuth.createUserWithEmailAndPassword(email, password);
-          await cred.user.sendEmailVerification();
-          showToast('Account created! Verification email sent to ' + email);
-          if (cred && cred.user) await completeFirebaseLogin(cred.user);
+          try { await cred.user.sendEmailVerification(); } catch (verErr) {}
+          await fbAuth.signOut();
+          document.getElementById('login-password').value = '';
+          showToast('Account created! Now enter your password and tap Sign In.');
         } catch (err) {
           showToast(err.message || 'Account creation failed.', 'error');
+        } finally {
+          isCreatingAccount = false;
         }
       });
 
