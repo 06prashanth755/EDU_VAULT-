@@ -403,17 +403,26 @@
       <!-- TAB 5: DEVELOPER MODERATION CONSOLE (Strict developer-email-only) -->
       <section id="tab-dev" class="tab-panel hidden space-y-5 animate-fade-in">
         <div id="dev-workspace" class="hidden space-y-5">
-          <div class="bg-slate-900 text-white rounded-2xl p-5 flex items-center justify-between gap-4">
+          <div class="bg-slate-900 text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 class="text-base sm:text-lg font-bold">Developer Moderation Panel</h2>
-              <p class="text-xs text-slate-300">Verify user-reported abnormal or sensitive content and take action.</p>
+              <p class="text-xs text-slate-300">Verify user-reported abnormal or sensitive content and manage all records.</p>
             </div>
+            <button id="btn-dev-clear-all" type="button" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition shrink-0">
+              Clear All Notes &amp; Requests
+            </button>
           </div>
 
           <!-- Reported Content Queue -->
           <div class="bg-white rounded-2xl p-5 border border-rose-200 shadow-sm">
             <h3 class="text-sm font-bold text-rose-900 mb-3">Reported Content for Verification</h3>
             <div id="dev-reports-list" class="space-y-3"></div>
+          </div>
+
+          <!-- Manage Campus Resource Requests -->
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <h3 class="text-sm font-bold text-slate-900 mb-3">All Campus Resource Requests</h3>
+            <div id="dev-requests-list" class="space-y-2.5"></div>
           </div>
 
           <!-- Manage Published Records -->
@@ -1587,7 +1596,63 @@
           });
           pubEl.appendChild(row);
         });
+        if (state.vault.length === 0) {
+          pubEl.innerHTML = '<p class="text-xs text-slate-400">No published notes right now.</p>';
+        }
+
+        const reqDevEl = document.getElementById('dev-requests-list');
+        reqDevEl.innerHTML = '';
+        if (state.requests.length === 0) {
+          reqDevEl.innerHTML = '<p class="text-xs text-slate-400">No resource requests right now.</p>';
+        } else {
+          state.requests.forEach((req) => {
+            const row = document.createElement('div');
+            row.className = 'p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-3';
+            row.innerHTML = `
+              <div class="min-w-0">
+                <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(req.code)} &mdash; ${escapeHtml(req.title)}</p>
+                <p class="text-[11px] text-slate-500">${escapeHtml(req.dept)} &bull; ${escapeHtml(req.status)} &bull; By ${escapeHtml(req.requestedBy || 'Student')}</p>
+              </div>
+              <button data-del-req="${req.id}" type="button" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 shrink-0">Delete</button>
+            `;
+            row.querySelector('[data-del-req]').addEventListener('click', async () => {
+              try {
+                await rtdbRequest(`vault_requests/${req.id}`, 'DELETE');
+              } catch (err) {
+                showToast('Deleted locally (check RTDB permissions).', 'warn');
+              }
+              state.requests = state.requests.filter((x) => x.id !== req.id);
+              safeWrite(STORAGE_KEYS.REQUESTS, state.requests);
+              showToast('Request deleted by developer.');
+              renderAll();
+            });
+            reqDevEl.appendChild(row);
+          });
+        }
       }
+
+      document.getElementById('btn-dev-clear-all').addEventListener('click', async () => {
+        if (!isDeveloperEmail(state.user ? state.user.email : '')) return;
+        try {
+          await Promise.all([
+            rtdbRequest('vault_notes', 'DELETE'),
+            rtdbRequest('vault_requests', 'DELETE'),
+            rtdbRequest('reported_items', 'DELETE')
+          ]);
+        } catch (err) {
+          showToast('Cleared locally (check RTDB permissions).', 'warn');
+        }
+        state.vault = [];
+        state.requests = [];
+        state.reports = [];
+        state.savedIds = [];
+        safeWrite(STORAGE_KEYS.VAULT, []);
+        safeWrite(STORAGE_KEYS.REQUESTS, []);
+        safeWrite(STORAGE_KEYS.REPORTS, []);
+        safeWrite(STORAGE_KEYS.SAVED, []);
+        showToast('All notes, requests, and reports cleared!');
+        renderAll();
+      });
 
       function openDevEdit(item) {
         document.getElementById('edit-id').value = item.id;
